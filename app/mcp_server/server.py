@@ -20,10 +20,11 @@ from app.db import SessionLocal
 from app.enums import Diet
 from app.errors import ServiceError
 from app.models import User
-from app.services import cart, catalog, orders
 from app.services.accounts import resolve_token
+from app.tool_layer import call_tool
 
 _current_user_id: ContextVar[str | None] = ContextVar("mcp_user_id", default=None)
+
 
 def allowed_hosts() -> list[str]:
     # FastMCP's default allows only localhost. On Render, RENDER_EXTERNAL_HOSTNAME
@@ -106,16 +107,19 @@ def search_restaurants(
     """Search restaurants in the user's city. Filters: cuisine, diet, allergens, spice, price, ETA, open only."""
     try:
         with SessionLocal() as db:
-            return catalog.search_restaurants(
+            return call_tool(
                 db,
                 _current_user(db),
-                cuisine=cuisine,
-                diet=diet,
-                exclude_allergens=exclude_allergens,
-                spicy=spicy,
-                max_price=max_price,
-                max_eta=max_eta,
-                open_only=open_only,
+                "search_restaurants",
+                {
+                    "cuisine": cuisine,
+                    "diet": diet,
+                    "exclude_allergens": exclude_allergens,
+                    "spicy": spicy,
+                    "max_price": max_price,
+                    "max_eta": max_eta,
+                    "open_only": open_only,
+                },
             )
     except ServiceError as exc:
         return SearchRestaurantsResult(ok=False, error=_error_payload(exc))
@@ -126,7 +130,7 @@ def get_menu(restaurant_id: str) -> MenuResult:
     """Get the menu for one restaurant id (for example R001), with diet and allergen flags."""
     try:
         with SessionLocal() as db:
-            return catalog.get_menu(db, _current_user(db), restaurant_id)
+            return call_tool(db, _current_user(db), "get_menu", {"restaurant_id": restaurant_id})
     except ServiceError as exc:
         return MenuResult(ok=False, error=_error_payload(exc))
 
@@ -136,7 +140,9 @@ def add_to_cart(dish_id: str, quantity: int = 1) -> CartResult:
     """Add a dish (for example D0001) to the user's cart. One restaurant per cart."""
     try:
         with SessionLocal() as db:
-            return cart.add_to_cart(db, _current_user(db), dish_id=dish_id, quantity=quantity)
+            return call_tool(
+                db, _current_user(db), "add_to_cart", {"dish_id": dish_id, "quantity": quantity}
+            )
     except ServiceError as exc:
         return CartResult(ok=False, error=_error_payload(exc))
 
@@ -146,7 +152,7 @@ def view_cart() -> CartResult:
     """View the user's active cart and total."""
     try:
         with SessionLocal() as db:
-            return cart.view_cart(db, _current_user(db))
+            return call_tool(db, _current_user(db), "view_cart", {})
     except ServiceError as exc:
         return CartResult(ok=False, error=_error_payload(exc))
 
@@ -156,7 +162,7 @@ def preview_order() -> PreviewResult:
     """Preview the order and get a single-use confirmation id, valid for 10 minutes."""
     try:
         with SessionLocal() as db:
-            return orders.preview_order(db, _current_user(db))
+            return call_tool(db, _current_user(db), "preview_order", {})
     except ServiceError as exc:
         return PreviewResult(ok=False, error=_error_payload(exc))
 
@@ -166,11 +172,11 @@ def place_order(confirmation_id: str, confirm_high_value: bool = False) -> Order
     """Place the order only after the user says yes to the preview. Totals above 2000 also need confirm_high_value=true."""
     try:
         with SessionLocal() as db:
-            return orders.place_order(
+            return call_tool(
                 db,
                 _current_user(db),
-                confirmation_id=confirmation_id,
-                confirm_high_value=confirm_high_value,
+                "place_order",
+                {"confirmation_id": confirmation_id, "confirm_high_value": confirm_high_value},
             )
     except ServiceError as exc:
         return OrderResult(ok=False, error=_error_payload(exc))
@@ -181,7 +187,7 @@ def track_order(order_id: str) -> OrderResult:
     """Track an order. Status is placed, preparing, out_for_delivery, delivered, or cancelled."""
     try:
         with SessionLocal() as db:
-            return orders.track_order(db, _current_user(db), order_id)
+            return call_tool(db, _current_user(db), "track_order", {"order_id": order_id})
     except ServiceError as exc:
         return OrderResult(ok=False, error=_error_payload(exc))
 
@@ -191,7 +197,7 @@ def cancel_order(order_id: str) -> OrderResult:
     """Cancel an order. Only allowed while the order is placed or preparing."""
     try:
         with SessionLocal() as db:
-            return orders.cancel_order(db, _current_user(db), order_id)
+            return call_tool(db, _current_user(db), "cancel_order", {"order_id": order_id})
     except ServiceError as exc:
         return OrderResult(ok=False, error=_error_payload(exc))
 

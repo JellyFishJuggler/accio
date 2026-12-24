@@ -11,3 +11,5 @@ services:
         value: 3.11.9
       - key: DATABASE_URL
         sync: false # Supply the Neon pooled (-pooler) connection string in Render.
+      - key: GEMINI_API_KEY
+        sync: false # Supply the Gemini Flash API key in Render.

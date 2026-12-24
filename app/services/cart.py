@@ -119,3 +119,23 @@ def add_to_cart(db: Session, user, dish_id: str, quantity: int = 1) -> CartResul
     invalidate_pending_confirmations(db, cart.id)
     db.commit()
     return cart_view(db, user, cart)
+
+
+def remove_from_cart(db: Session, user, dish_id: str) -> CartResult:
+    # Not an MCP tool: used by the agent to swap items and by the web cart panel.
+    dish = db.get(Dish, dish_id)
+    if dish is None:
+        raise ServiceError("DISH_NOT_FOUND", f"Dish {dish_id} does not exist.")
+    cart = active_cart(db, user.id)
+    item = None
+    if cart is not None:
+        item = db.scalar(
+            select(CartItem).where(CartItem.cart_id == cart.id, CartItem.dish_id == dish.id)
+        )
+    if cart is None or item is None:
+        raise ServiceError("ITEM_NOT_IN_CART", f"Dish {dish.id} is not in your cart.")
+    db.delete(item)
+    cart.updated_at = utcnow()
+    invalidate_pending_confirmations(db, cart.id)
+    db.commit()
+    return cart_view(db, user, cart)

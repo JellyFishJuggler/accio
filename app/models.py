@@ -110,6 +110,20 @@ class Order(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 
 
+class AgentSession(Base):
+    __tablename__ = "agent_sessions"
+
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), primary_key=True)
+    # Short transcript of user/assistant text turns for multi-turn context.
+    history: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    # Pending preview that the user may confirm with a yes or the Confirm button.
+    pending_confirmation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    pending_total: Mapped[float | None] = mapped_column(Float, nullable=True)
+    pending_requires_high_value: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    pending_first_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+
 class ApiToken(Base):
     __tablename__ = "api_tokens"
 

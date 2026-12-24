@@ -48,6 +48,15 @@ class ProfileResponse(BaseModel):
     default_budget: float | None = None
 
 
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+
+
+class ConfirmRequest(BaseModel):
+    confirmation_id: str
+    confirm_high_value: bool = False
+
+
 class HealthResponse(BaseModel):
     status: str
     database: str

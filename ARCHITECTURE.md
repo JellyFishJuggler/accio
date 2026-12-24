@@ -23,6 +23,16 @@
 - The address always comes from the user profile; no tool accepts an address.
 - For Neon's pooled connection, psycopg disables prepared statements (`prepare_threshold=None`) to work with PgBouncer transaction pooling.
 
+## Phase 3
+
+- `app/tool_layer.py` is the one shared layer for tools. MCP tools in `app/mcp_server/server.py` and the chat agent both call `call_tool(db, user, name, args)`, so input validation, service calls, and error shapes are the same. MCP still exposes exactly the 8 fixed tools. `remove_from_cart` is an internal service/tool used only by the agent and the web cart panel so chat can swap a dish; it is not exposed on MCP.
+- `app/agent/gemini.py` is a small httpx client for `streamGenerateContent?alt=sse` on Gemini Flash. The default model is `gemini-3.5-flash-lite` (override with `GEMINI_MODEL`); `gemini-2.5-flash` returns 404 for new API keys. The key comes from `GEMINI_API_KEY` and travels in the `x-goog-api-key` header so it stays out of request URLs and logs.
+- `app/agent/service.py` runs a bounded tool loop with Gemini: at most 8 tool calls per turn and 6 model rounds. HTTP 429 becomes `RATE_LIMITED`; timeouts, network errors, 5xx, bad keys, and missing keys become clean SSE `error` events. The browser gets SSE events: `text`, `tool_call`, `tool_result`, `preview`, `cart`, `order`, `error`, `done`.
+- `app/models.py` adds `agent_sessions`, one per user, storing a short text transcript and the pending preview. Tables are created at startup with `create_all` so the new table appears on an existing database.
+- Confirmation guardrail is in code, not in the prompt. A clear yes (`app/agent/confirmation.py`) or the Confirm button (`POST /api/agent/confirm`) is required. A clear yes to a pending preview is handled in code before Gemini runs. If the model calls `place_order` itself, the tool layer refuses with `USER_CONFIRMATION_REQUIRED`. A total above 2000 takes two explicit confirmations: the first marks the pending preview as confirmed and asks again; the second places with `confirm_high_value=true`. Cart changes clear the pending preview and invalidate the confirmation row.
+- Allergies said in chat are extracted with plain patterns (`app/agent/allergy.py`) and added with `accounts.add_allergens` before the model runs. Nothing can remove an allergen.
+- The web UI is React/Vite in `web/`, built to `web/dist`, and served by FastAPI at `/` and `/assets`. Chat uses `fetch` streaming to read SSE. The cart panel reads `GET /api/cart` and can remove an item with `DELETE /api/cart/items/{dish_id}`.
+
 ## Trade-off: `open_hours` vs `is_open`
 
 `open_hours` can wrap midnight, and the dataset's `is_open` flag is the authoritative availability signal. Guardrails in later phases will block orders on `is_open` only and will not parse `open_hours`, avoiding timezone and midnight-wrap errors at the cost of ignoring intraday opening windows.

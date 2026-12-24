@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     # Defaults to local SQLite; Neon URLs come from .env.local (pulled by neon deploy) or .env.
     database_url: str = "sqlite:///./twiggy.db"
     database_url_unpooled: str | None = None
+    # Gemini Flash for the chat agent; read from the environment or .env files.
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
 
     # Later files override earlier ones; real environment variables override all files.
     model_config = SettingsConfigDict(env_file=(".env", ".env.local"), extra="ignore")
