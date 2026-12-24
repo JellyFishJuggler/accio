@@ -30,3 +30,4 @@ pytest -q
 ## AI usage log
 
 - Phase 1 (2026-12-24): implemented with AI assistance (OpenCode / Big Pickle) from `AGENTS.md`, `data/README.md`, and the user's Phase 1 instructions; all code reviewed locally and verified by pytest.
+- Phase 2 (2026-12-25): commerce services, guardrails, and MCP server implemented with AI assistance (Freebuff); verified by pytest and a real MCP client against the running app.

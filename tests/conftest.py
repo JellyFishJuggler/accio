@@ -7,6 +7,8 @@ _TMP_DIR = tempfile.TemporaryDirectory(prefix="twiggy-test-")
 os.environ["DATABASE_URL"] = f"sqlite:///{Path(_TMP_DIR.name) / 'test.db'}"
 # Empty value overrides .env.local so tests never seed the Neon database.
 os.environ["DATABASE_URL_UNPOOLED"] = ""
+# Simulate Render setting the public hostname before the MCP server is built.
+os.environ["RENDER_EXTERNAL_HOSTNAME"] = "twiggy-test.onrender.com"
 
 import pytest
 from fastapi.testclient import TestClient
@@ -31,7 +33,8 @@ def db() -> Session:
         yield session
 
 
-@pytest.fixture()
+@pytest.fixture(scope="session")
 def client() -> TestClient:
+    # One lifespan for the whole session: the MCP session manager can only start once.
     with TestClient(app) as test_client:
         yield test_client

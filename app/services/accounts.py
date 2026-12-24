@@ -104,6 +104,20 @@ def login(db: Session, *, email: str, password: str) -> tuple[User, str]:
     return user, issue_token(db, user)
 
 
+def add_allergens(db: Session, user: User, allergens: list[str]) -> list[str]:
+    # Allergies said in chat are added, never removed.
+    current = list(user.allergens or [])
+    seen = {str(a).strip().lower() for a in current}
+    for allergen in allergens:
+        value = str(allergen).strip().lower()
+        if value and value not in seen:
+            current.append(value)
+            seen.add(value)
+    user.allergens = current
+    db.commit()
+    return current
+
+
 def resolve_token(db: Session, raw_token: str) -> User | None:
     token_hash = security.hash_token(raw_token)
     stmt = (

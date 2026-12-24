@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI, HTTPException, status
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -5,10 +7,19 @@ from sqlalchemy.orm import Session
 from app import schemas
 from app.auth import get_current_user
 from app.db import get_db
+from app.mcp_server.server import mcp, mcp_asgi
 from app.models import Restaurant, User
 from app.services import accounts
 
-app = FastAPI(title="Twiggy Genie")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # MCP's Streamable HTTP session manager must run during the app lifetime.
+    async with mcp.session_manager.run():
+        yield
+
+
+app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
 
 
 @app.get("/health", response_model=schemas.HealthResponse)
@@ -65,3 +76,7 @@ def list_restaurants(db: Session = Depends(get_db)):
     # Select only safe columns so description never leaves the database layer.
     safe_columns = [getattr(Restaurant, name) for name in schemas.RestaurantOut.model_fields]
     return db.execute(select(*safe_columns).order_by(Restaurant.id)).all()
+
+
+# Mounted last so REST routes above keep priority; the MCP app serves its own /mcp path.
+app.mount("/", mcp_asgi)
