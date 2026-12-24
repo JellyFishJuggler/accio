@@ -9,7 +9,13 @@ from app.config import settings
 
 def make_engine(url: str) -> Engine:
     # check_same_thread is needed because FastAPI may serve requests across threads.
-    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    if url.startswith("sqlite"):
+        connect_args = {"check_same_thread": False}
+    elif "-pooler" in url:
+        # Neon's pooled connection is PgBouncer in transaction mode; disable prepared statements.
+        connect_args = {"prepare_threshold": None}
+    else:
+        connect_args = {}
     return create_engine(url, pool_pre_ping=True, connect_args=connect_args)
 
 

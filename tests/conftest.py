@@ -5,7 +5,8 @@ from pathlib import Path
 # Point the app at an isolated SQLite file before importing any app modules.
 _TMP_DIR = tempfile.TemporaryDirectory(prefix="twiggy-test-")
 os.environ["DATABASE_URL"] = f"sqlite:///{Path(_TMP_DIR.name) / 'test.db'}"
-os.environ.pop("DATABASE_URL_UNPOOLED", None)
+# Empty value overrides .env.local so tests never seed the Neon database.
+os.environ["DATABASE_URL_UNPOOLED"] = ""
 
 import pytest
 from fastapi.testclient import TestClient

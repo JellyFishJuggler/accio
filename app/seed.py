@@ -5,7 +5,6 @@ Run once against Neon from your machine with DATABASE_URL_UNPOOLED set:
 """
 
 import json
-import os
 from pathlib import Path
 
 from sqlalchemy import Table
@@ -46,7 +45,7 @@ def seed() -> tuple[int, int]:
         raise ValueError(f"Dishes with unknown restaurant_id: {orphan_ids[:5]}")
 
     # Schema creation is safe to repeat; use the direct Neon URL for this admin work.
-    seed_url = os.getenv("DATABASE_URL_UNPOOLED") or settings.database_url
+    seed_url = (settings.database_url_unpooled or "").strip() or settings.database_url
     engine = make_engine(seed_url)
     try:
         Base.metadata.create_all(bind=engine)
