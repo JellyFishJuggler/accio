@@ -3,10 +3,10 @@
 async function errorMessage(response) {
   try {
     const body = await response.json();
-    const detail = body.detail;
+    const detail = body?.detail;
     if (typeof detail === "string") return detail;
     if (detail && detail.message) return detail.message;
-    if (body.error && body.error.message) return body.error.message;
+    if (body?.error && body.error.message) return body.error.message;
   } catch {
     // Fall through to the generic message.
   }
@@ -59,7 +59,8 @@ export async function streamChat(token, message, onEvent) {
       }
       if (data) {
         try {
-          onEvent(event, JSON.parse(data));
+          const payload = JSON.parse(data);
+          if (payload && typeof payload === "object") onEvent(event, payload);
         } catch {
           // Ignore one malformed event; keep reading the stream.
         }

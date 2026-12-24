@@ -3,6 +3,7 @@ import { apiRequest } from "./api.js";
 import AuthForm from "./components/AuthForm.jsx";
 import CartPanel from "./components/CartPanel.jsx";
 import Chat from "./components/Chat.jsx";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import Profile from "./components/Profile.jsx";
 
 const TOKEN_KEY = "twiggy_token";
@@ -94,12 +95,14 @@ export default function App() {
       </header>
       <div className="layout">
         <Profile profile={profile} onLogout={logout} />
-        <Chat
-          key={token}
-          token={token}
-          onCartUpdate={setCart}
-          onRefreshProfile={() => loadProfile(token).catch(() => {})}
-        />
+        <ErrorBoundary title="Chat hit an error">
+          <Chat
+            key={token}
+            token={token}
+            onCartUpdate={setCart}
+            onRefreshProfile={() => loadProfile(token).catch(() => {})}
+          />
+        </ErrorBoundary>
         <div>
           {cartError && <p className="error small">{cartError}</p>}
           <CartPanel cart={cart} onRemove={removeItem} busyDish={busyDish} />

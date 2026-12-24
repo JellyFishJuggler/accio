@@ -5,24 +5,43 @@ function money(value) {
   return `Rs ${Number(value || 0).toFixed(0)}`;
 }
 
+function asObject(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+
+function asText(value, fallback = "") {
+  return typeof value === "string" ? value : fallback;
+}
+
+function pretty(value) {
+  try {
+    return JSON.stringify(value ?? {}, null, 2) ?? "";
+  } catch {
+    return String(value);
+  }
+}
+
 function toolLabel(tool) {
-  if (tool.state === "running") return "...";
-  return tool.ok ? "ok" : "blocked";
+  if (tool?.state === "running") return "...";
+  return tool?.ok ? "ok" : "blocked";
 }
 
 function PreviewCard({ preview, busy, error, onConfirm }) {
-  if (!preview) return null;
-  const items = preview.items || [];
-  const needsHigh = preview.needs_high_value_confirmation;
+  if (!preview || typeof preview !== "object") return null;
+  const items = Array.isArray(preview.items) ? preview.items : [];
+  const needsHigh = Boolean(preview.needs_high_value_confirmation);
+  const hasContent =
+    preview.confirmation_id || items.length > 0 || preview.total != null || needsHigh;
+  if (!hasContent) return null;
   return (
     <div className="preview-card">
       <h3>{needsHigh ? "Second confirmation needed" : "Confirm your order"}</h3>
       {preview.restaurant_name && <p className="small">{preview.restaurant_name}</p>}
       {items.length > 0 && (
         <ul>
-          {items.map((item) => (
-            <li key={item.dish_id}>
-              {item.name} x{item.quantity} — {money(item.line_total)}
+          {items.map((item, index) => (
+            <li key={item?.dish_id || index}>
+              {asText(item?.name, "Dish")} x{Number(item?.quantity || 0)} — {money(item?.line_total)}
             </li>
           ))}
         </ul>
@@ -41,8 +60,8 @@ function PreviewCard({ preview, busy, error, onConfirm }) {
       <button
         type="button"
         className="primary"
-        disabled={busy}
-        onClick={() => onConfirm(Boolean(needsHigh))}
+        disabled={busy || !preview.confirmation_id}
+        onClick={() => onConfirm(needsHigh)}
       >
         {busy
           ? "Please wait..."
@@ -55,16 +74,45 @@ function PreviewCard({ preview, busy, error, onConfirm }) {
 }
 
 function OrderCard({ order }) {
-  if (!order) return null;
+  if (!order || typeof order !== "object") return null;
   return (
     <div className="order-card">
       <h3>Order placed</h3>
-      <p className="small">Order id: {order.order_id}</p>
+      <p className="small">Order id: {asText(order.order_id, "unknown")}</p>
       <p className="small">
-        Status: {order.status} · Total: {money(order.total)} · ETA: {order.eta_minutes} min
+        Status: {asText(order.status, "placed")} · Total: {money(order.total)} · ETA:{" "}
+        {order.eta_minutes != null ? `${order.eta_minutes} min` : "unknown"}
       </p>
-      <p className="small">Deliver to: {order.address}</p>
+      {order.address && <p className="small">Deliver to: {order.address}</p>}
     </div>
+  );
+}
+
+function ToolCard({ tool, index }) {
+  const entry = asObject(tool);
+  const name = asText(entry.name, "tool");
+  const argumentsValue = entry.arguments ?? {};
+  const hasResult = entry.result !== null && entry.result !== undefined;
+  return (
+    <details
+      key={entry.key || index}
+      className={`tool ${entry.state === "done" && !entry.ok ? "tool-error" : ""}`}
+    >
+      <summary>
+        <span className="tool-name">{name}</span>
+        <span className="tool-state">{toolLabel(entry)}</span>
+      </summary>
+      <div className="tool-body">
+        <div className="muted small">Arguments</div>
+        <pre>{pretty(argumentsValue)}</pre>
+        {hasResult && (
+          <>
+            <div className="muted small">Result</div>
+            <pre>{pretty(entry.result)}</pre>
+          </>
+        )}
+      </div>
+    </details>
   );
 }
 
@@ -84,10 +132,10 @@ export default function Chat({ token, onCartUpdate, onRefreshProfile }) {
 
   function updateLastAssistant(updater) {
     setMessages((current) => {
-      const next = [...current];
+      const next = Array.isArray(current) ? [...current] : [];
       for (let index = next.length - 1; index >= 0; index -= 1) {
-        if (next[index].role === "assistant") {
-          next[index] = updater(next[index]);
+        if (next[index]?.role === "assistant") {
+          next[index] = updater(asObject(next[index]));
           break;
         }
       }
@@ -95,51 +143,65 @@ export default function Chat({ token, onCartUpdate, onRefreshProfile }) {
     });
   }
 
+  function updateCart(cart) {
+    if (cart && typeof cart === "object" && typeof onCartUpdate === "function") {
+      onCartUpdate(cart);
+    }
+  }
+
   async function send(text) {
-    const messageText = (text ?? input).trim();
+    const messageText = String(text ?? input ?? "").trim();
     if (!messageText || streaming) return;
     setInput("");
     setConfirmError("");
     setStreaming(true);
     setMessages((current) => [
       ...current,
-      { role: "user", text: messageText },
+      { role: "user", text: messageText, tools: [], error: "" },
       { role: "assistant", text: "", tools: [], error: "", pending: true },
     ]);
     try {
-      await streamChat(token, messageText, (event, data) => {
+      await streamChat(token, messageText, (event, rawData) => {
+        const data = asObject(rawData);
         if (event === "text") {
+          const delta = asText(data.delta, "");
+          if (!delta) return;
           updateLastAssistant((message) => ({
             ...message,
-            text: message.text + (data.delta || ""),
+            text: asText(message.text, "") + delta,
           }));
         } else if (event === "tool_call") {
-          updateLastAssistant((message) => ({
-            ...message,
-            tools: [
-              ...message.tools,
-              {
-                key: `${Date.now()}-${Math.random()}`,
-                name: data.name,
-                arguments: data.arguments || {},
-                state: "running",
-                ok: null,
-                result: null,
-                error: "",
-              },
-            ],
-          }));
-        } else if (event === "tool_result") {
           updateLastAssistant((message) => {
-            const tools = [...message.tools];
+            const tools = Array.isArray(message.tools) ? message.tools : [];
+            return {
+              ...message,
+              tools: [
+                ...tools,
+                {
+                  key: `${Date.now()}-${Math.random()}`,
+                  name: asText(data.name, "tool"),
+                  arguments: asObject(data.arguments),
+                  state: "running",
+                  ok: null,
+                  result: null,
+                  error: "",
+                },
+              ],
+            };
+          });
+        } else if (event === "tool_result") {
+          const resultName = asText(data.name, "");
+          updateLastAssistant((message) => {
+            const tools = Array.isArray(message.tools) ? [...message.tools] : [];
             for (let index = tools.length - 1; index >= 0; index -= 1) {
-              if (tools[index].name === data.name && tools[index].state === "running") {
-                const errorText = data.result?.error?.message || "";
+              const tool = asObject(tools[index]);
+              if (asText(tool.name, "") === resultName && tool.state === "running") {
+                const errorText = asText(asObject(asObject(data.result).error).message, "");
                 tools[index] = {
-                  ...tools[index],
+                  ...tool,
                   state: "done",
-                  ok: data.ok,
-                  result: data.result,
+                  ok: Boolean(data.ok),
+                  result: data.result ?? null,
                   error: errorText,
                 };
                 break;
@@ -148,32 +210,40 @@ export default function Chat({ token, onCartUpdate, onRefreshProfile }) {
             return { ...message, tools };
           });
         } else if (event === "preview") {
-          if (data.items) {
+          if (!data.confirmation_id && !Array.isArray(data.items) && data.total == null) {
+            return;
+          }
+          if (Array.isArray(data.items) || data.confirmation_id) {
             setPreview(data);
           } else {
-            setPreview((current) => ({ ...(current || {}), ...data }));
+            setPreview((current) => ({ ...asObject(current), ...data }));
           }
         } else if (event === "cart") {
-          onCartUpdate(data.cart);
+          updateCart(data.cart);
         } else if (event === "order") {
-          setOrder(data.order);
-          setPreview(null);
+          if (data.order && typeof data.order === "object") {
+            setOrder(data.order);
+            setPreview(null);
+          }
         } else if (event === "error") {
-          updateLastAssistant((message) => ({
-            ...message,
-            error: data.message || data.code || "Something went wrong.",
-          }));
+          const messageText =
+            asText(data.message, "") || asText(data.code, "") || "Something went wrong.";
+          updateLastAssistant((message) => ({ ...message, error: messageText }));
         } else if (event === "done") {
           updateLastAssistant((message) => ({ ...message, pending: false }));
-          if (data.cart) onCartUpdate(data.cart);
+          if (data.cart) updateCart(data.cart);
         }
       });
     } catch (exc) {
-      updateLastAssistant((message) => ({ ...message, error: exc.message, pending: false }));
+      updateLastAssistant((message) => ({
+        ...message,
+        error: asText(exc?.message, "Could not send the message."),
+        pending: false,
+      }));
     } finally {
       updateLastAssistant((message) => ({ ...message, pending: false }));
       setStreaming(false);
-      onRefreshProfile();
+      if (typeof onRefreshProfile === "function") onRefreshProfile();
     }
   }
 
@@ -182,17 +252,19 @@ export default function Chat({ token, onCartUpdate, onRefreshProfile }) {
     setConfirmBusy(true);
     setConfirmError("");
     try {
-      const result = await apiRequest("/api/agent/confirm", {
-        method: "POST",
-        token,
-        body: {
-          confirmation_id: preview.confirmation_id,
-          confirm_high_value: confirmHigh,
-        },
-      });
+      const result = asObject(
+        await apiRequest("/api/agent/confirm", {
+          method: "POST",
+          token,
+          body: {
+            confirmation_id: preview.confirmation_id,
+            confirm_high_value: Boolean(confirmHigh),
+          },
+        })
+      );
       if (result.status === "needs_high_value_confirmation") {
         setPreview((current) => ({
-          ...(current || {}),
+          ...asObject(current),
           ...result,
           needs_high_value_confirmation: true,
         }));
@@ -200,30 +272,31 @@ export default function Chat({ token, onCartUpdate, onRefreshProfile }) {
           ...current,
           {
             role: "assistant",
-            text: result.message,
+            text: asText(result.message, "Please confirm the total above Rs 2000 once more."),
             tools: [],
             error: "",
             pending: false,
           },
         ]);
       } else if (result.status === "placed") {
+        const placedOrder = asObject(result.order);
         setPreview(null);
-        setOrder(result.order);
+        setOrder(placedOrder);
         setMessages((current) => [
           ...current,
           {
             role: "assistant",
-            text: `Order placed. Order id ${result.order.order_id}. Total ${money(result.order.total)}.`,
+            text: `Order placed. Order id ${asText(placedOrder.order_id, "unknown")}. Total ${money(placedOrder.total)}.`,
             tools: [],
             error: "",
             pending: false,
           },
         ]);
         const cart = await apiRequest("/api/cart", { token });
-        onCartUpdate(cart);
+        updateCart(cart);
       }
     } catch (exc) {
-      setConfirmError(exc.message);
+      setConfirmError(asText(exc?.message, "Could not confirm the order."));
     } finally {
       setConfirmBusy(false);
     }
@@ -250,35 +323,25 @@ export default function Chat({ token, onCartUpdate, onRefreshProfile }) {
             </div>
           </div>
         )}
-        {messages.map((message, index) => (
-          <div key={index} className={`bubble ${message.role}`}>
-            {message.tools.length > 0 && (
-              <div className="tool-list">
-                {message.tools.map((tool) => (
-                  <details key={tool.key} className={`tool ${tool.state === "done" && !tool.ok ? "tool-error" : ""}`}>
-                    <summary>
-                      <span className="tool-name">{tool.name}</span>
-                      <span className="tool-state">{toolLabel(tool)}</span>
-                    </summary>
-                    <div className="tool-body">
-                      <div className="muted small">Arguments</div>
-                      <pre>{JSON.stringify(tool.arguments, null, 2)}</pre>
-                      {tool.result && (
-                        <>
-                          <div className="muted small">Result</div>
-                          <pre>{JSON.stringify(tool.result, null, 2)}</pre>
-                        </>
-                      )}
-                    </div>
-                  </details>
-                ))}
-              </div>
-            )}
-            {message.text && <div className="text">{message.text}</div>}
-            {message.pending && !message.text && <div className="muted small">Thinking...</div>}
-            {message.error && <div className="error small">{message.error}</div>}
-          </div>
-        ))}
+        {messages.map((message, index) => {
+          const tools = Array.isArray(message?.tools) ? message.tools : [];
+          const role = message?.role === "user" ? "user" : "assistant";
+          const text = asText(message?.text, "");
+          return (
+            <div key={index} className={`bubble ${role}`}>
+              {tools.length > 0 && (
+                <div className="tool-list">
+                  {tools.map((tool, toolIndex) => (
+                    <ToolCard key={tool?.key || toolIndex} tool={tool} index={toolIndex} />
+                  ))}
+                </div>
+              )}
+              {text && <div className="text">{text}</div>}
+              {message?.pending && !text && <div className="muted small">Thinking...</div>}
+              {message?.error && <div className="error small">{String(message.error)}</div>}
+            </div>
+          );
+        })}
         <PreviewCard preview={preview} busy={confirmBusy} error={confirmError} onConfirm={confirm} />
         <div ref={bottomRef} />
       </div>

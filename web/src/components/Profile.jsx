@@ -1,6 +1,6 @@
 export default function Profile({ profile, onLogout }) {
   if (!profile) return null;
-  const allergens = (profile.allergens || []).join(", ") || "none";
+  const allergens = (Array.isArray(profile.allergens) ? profile.allergens : []).join(", ") || "none";
   return (
     <aside className="panel profile">
       <h2>Profile</h2>
