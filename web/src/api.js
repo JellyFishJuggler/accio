@@ -43,29 +43,39 @@ export async function streamChat(token, message, onEvent) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+
+  const handleChunk = (raw) => {
+    let event = "message";
+    let data = "";
+    for (const line of raw.split(/\r?\n/)) {
+      if (line.startsWith("event:")) event = line.slice(6).trim();
+      else if (line.startsWith("data:")) data += line.slice(5).trim();
+    }
+    if (!data) return;
+    try {
+      const payload = JSON.parse(data);
+      if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+        onEvent(event, payload);
+      }
+    } catch {
+      // Ignore one malformed event; keep reading the stream.
+    }
+  };
+
   while (true) {
     const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+    buffer += value ? decoder.decode(value, { stream: !done }) : decoder.decode();
     let index = buffer.indexOf("\n\n");
     while (index >= 0) {
       const raw = buffer.slice(0, index);
       buffer = buffer.slice(index + 2);
-      let event = "message";
-      let data = "";
-      for (const line of raw.split("\n")) {
-        if (line.startsWith("event:")) event = line.slice(6).trim();
-        else if (line.startsWith("data:")) data += line.slice(5).trim();
-      }
-      if (data) {
-        try {
-          const payload = JSON.parse(data);
-          if (payload && typeof payload === "object") onEvent(event, payload);
-        } catch {
-          // Ignore one malformed event; keep reading the stream.
-        }
-      }
+      handleChunk(raw);
       index = buffer.indexOf("\n\n");
+    }
+    if (done) {
+      const tail = buffer.trim();
+      if (tail) handleChunk(tail);
+      break;
     }
   }
 }
