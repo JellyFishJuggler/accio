@@ -18,6 +18,9 @@ export default function App() {
   const [cartError, setCartError] = useState("");
   const [busyDish, setBusyDish] = useState("");
   const [busyOrder, setBusyOrder] = useState("");
+  const [cartRevision, setCartRevision] = useState(0);
+  const [chatKey, setChatKey] = useState(0);
+  const [resettingChat, setResettingChat] = useState(false);
 
   async function loadProfile(activeToken) {
     const me = await apiRequest("/api/auth/me", { token: activeToken });
@@ -39,7 +42,21 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (!token) {
+    async function newChat() {
+    if (resettingChat) return;
+    setCartError("");
+    setResettingChat(true);
+    try {
+      await apiRequest("/api/agent/reset", { method: "POST", token });
+      setChatKey((k) => k + 1);
+    } catch (exc) {
+      setCartError(exc.message);
+    } finally {
+      setResettingChat(false);
+    }
+  }
+
+  if (!token) {
       setLoading(false);
       return;
     }
@@ -85,6 +102,7 @@ export default function App() {
         token,
       });
       setCart(updated);
+      setCartRevision((r) => r + 1);
     } catch (exc) {
       setCartError(exc.message);
     } finally {
@@ -105,6 +123,20 @@ export default function App() {
     }
   }
 
+  async function newChat() {
+    if (resettingChat) return;
+    setCartError("");
+    setResettingChat(true);
+    try {
+      await apiRequest("/api/agent/reset", { method: "POST", token });
+      setChatKey((k) => k + 1);
+    } catch (exc) {
+      setCartError(exc.message);
+    } finally {
+      setResettingChat(false);
+    }
+  }
+
   if (!token) {
     return <AuthForm onToken={handleToken} />;
   }
@@ -116,14 +148,25 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <h1>Twiggy Genie</h1>
-        <span className="muted small">{profile?.email}</span>
+        <div className="topbar-actions">
+          <button
+            type="button"
+            className="secondary"
+            onClick={newChat}
+            disabled={resettingChat}
+          >
+            {resettingChat ? "Resetting..." : "New chat"}
+          </button>
+          <span className="muted small">{profile?.email}</span>
+        </div>
       </header>
       <div className="layout">
         <Profile profile={profile} onLogout={logout} />
         <ErrorBoundary title="Chat hit an error">
           <Chat
-            key={token}
+            key={`${token}-${chatKey}`}
             token={token}
+            cartRevision={cartRevision}
             onCartUpdate={setCart}
             onRefreshProfile={() => loadProfile(token).catch(() => {})}
             onRefreshOrders={() => loadOrders(token).catch(() => {})}

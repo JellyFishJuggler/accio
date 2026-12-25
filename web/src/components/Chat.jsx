@@ -187,7 +187,7 @@ function ToolCard({ tool, index }) {
   );
 }
 
-export default function Chat({ token, onCartUpdate, onRefreshProfile, onRefreshOrders }) {
+export default function Chat({ token, cartRevision = 0, onCartUpdate, onRefreshProfile, onRefreshOrders }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
@@ -200,6 +200,13 @@ export default function Chat({ token, onCartUpdate, onRefreshProfile, onRefreshO
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, preview, order]);
+
+  useEffect(() => {
+    if (cartRevision > 0) {
+      setPreview(null);
+      setConfirmError("");
+    }
+  }, [cartRevision]);
 
   function updateLastAssistant(updater) {
     setMessages((current) => {
@@ -226,6 +233,7 @@ export default function Chat({ token, onCartUpdate, onRefreshProfile, onRefreshO
     setInput("");
     setConfirmError("");
     setStreaming(true);
+    let previewUpdated = false;
     setMessages((current) => [
       ...current,
       { role: "user", text: messageText, tools: [], error: "" },
@@ -262,6 +270,10 @@ export default function Chat({ token, onCartUpdate, onRefreshProfile, onRefreshO
           });
         } else if (event === "tool_result") {
           const resultName = asText(data.name, "");
+          if ((resultName === "add_to_cart" || resultName === "remove_from_cart") && data.ok) {
+            previewUpdated = false;
+            setPreview(null);
+          }
           updateLastAssistant((message) => {
             const tools = Array.isArray(message.tools) ? [...message.tools] : [];
             for (let index = tools.length - 1; index >= 0; index -= 1) {
@@ -284,7 +296,8 @@ export default function Chat({ token, onCartUpdate, onRefreshProfile, onRefreshO
           if (!data.confirmation_id && !Array.isArray(data.items) && data.total == null) {
             return;
           }
-          if (Array.isArray(data.items) || data.confirmation_id) {
+          previewUpdated = true;
+          if (Array.isArray(data.items)) {
             setPreview(data);
           } else {
             setPreview((current) => ({ ...asObject(current), ...data }));
@@ -293,20 +306,25 @@ export default function Chat({ token, onCartUpdate, onRefreshProfile, onRefreshO
           updateCart(data.cart);
         } else if (event === "order") {
           if (data.order && typeof data.order === "object") {
+            previewUpdated = false;
             setOrder(data.order);
             setPreview(null);
             if (typeof onRefreshOrders === "function") onRefreshOrders();
           }
         } else if (event === "error") {
+          previewUpdated = false;
+          setPreview(null);
           const messageText =
             asText(data.message, "") || asText(data.code, "") || "Something went wrong.";
           updateLastAssistant((message) => ({ ...message, error: messageText }));
         } else if (event === "done") {
+          if (!previewUpdated) setPreview(null);
           updateLastAssistant((message) => ({ ...message, pending: false }));
           if (data.cart) updateCart(data.cart);
         }
       });
     } catch (exc) {
+      setPreview(null);
       updateLastAssistant((message) => ({
         ...message,
         error: asText(exc?.message, "Could not send the message."),

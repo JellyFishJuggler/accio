@@ -517,3 +517,67 @@ def test_cart_rest_and_ui_served(client, db):
     asset = client.get(asset_path)
     assert asset.status_code == 200
     assert len(asset.content) > 1000
+
+
+def test_blocked_tool_empty_reply_surfaces_error_not_all_set(client, db, monkeypatch):
+    _, token = make_token(client, db, diet="veg", allergens=["peanut"])
+    # Model calls remove_from_cart for a dish not in cart, then returns no text.
+    use_fake(
+        monkeypatch,
+        [
+            [FunctionCall(name="remove_from_cart", arguments={"dish_id": "D0451"})],
+            [],
+        ],
+    )
+    events = run_chat(client, token, "remove it")
+    text = "".join(d["delta"] for d in event_names(events, "text"))
+    assert "All set" not in text
+    assert "not in your cart" in text
+
+
+def test_system_prompt_clarifies_vague_hunger(db):
+    user, _ = accounts.create_eval_user(db, diet=Diet("veg"), allergens=[], city="Bengaluru", budget=500)
+    prompt = agent_service.build_system_prompt(user)
+    assert "i was kinda hungry" in prompt
+    assert "best food" in prompt
+    assert "do NOT add a dish to the cart or call preview_order" in prompt
+
+
+def test_agent_reset_clears_session_keeps_cart_and_profile(client, db, monkeypatch):
+    user, token = make_token(client, db, diet="veg", allergens=["peanut"])
+    use_fake(
+        monkeypatch,
+        [
+            [
+                FunctionCall(name="add_to_cart", arguments={"dish_id": "D0451", "quantity": 1}),
+            ],
+            [
+                FunctionCall(name="preview_order", arguments={}),
+            ],
+            [TextDelta(text="Preview ready.")],
+        ],
+    )
+    run_chat(client, token, "order something")
+
+    with SessionLocal() as check_db:
+        session = check_db.get(AgentSession, user.id)
+        assert session is not None
+        assert len(session.history) == 2
+        assert session.pending_confirmation_id is not None
+
+    resp = client.post("/api/agent/reset", headers=auth(token))
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True}
+
+    with SessionLocal() as check_db:
+        session = check_db.get(AgentSession, user.id)
+        assert session.history == []
+        assert session.pending_confirmation_id is None
+
+    # Cart and profile remain intact.
+    cart_resp = client.get("/api/cart", headers=auth(token))
+    assert cart_resp.status_code == 200
+    assert cart_resp.json()["item_count"] == 1
+    me_resp = client.get("/api/auth/me", headers=auth(token))
+    assert me_resp.status_code == 200
+    assert me_resp.json()["allergens"] == ["peanut"]

@@ -50,3 +50,16 @@ def clear_pending(db: Session, session: AgentSession) -> None:
     session.pending_first_confirmed = False
     session.updated_at = utcnow()
     db.commit()
+
+
+def reset_session(db: Session, user_id: str) -> None:
+    session = db.get(AgentSession, user_id)
+    if session is None:
+        return
+    session.history = []
+    session.pending_confirmation_id = None
+    session.pending_total = None
+    session.pending_requires_high_value = False
+    session.pending_first_confirmed = False
+    session.updated_at = utcnow()
+    db.commit()

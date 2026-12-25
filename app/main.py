@@ -150,6 +150,17 @@ def agent_confirm(body: schemas.ConfirmRequest, user: User = Depends(get_current
         ) from exc
 
 
+@app.post("/api/agent/reset")
+def agent_reset(user: User = Depends(get_current_user)) -> dict:
+    try:
+        return agent_service.reset_chat(user.id)
+    except ServiceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": exc.code, "message": exc.message},
+        ) from exc
+
+
 # Serve the built React UI. API routes and /mcp keep priority over static assets.
 if (WEB_DIST / "assets").exists():
     app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")

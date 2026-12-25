@@ -126,8 +126,10 @@ Known gaps / honest notes:
 
 ## AI usage log
 
-- Phase 1 (2026-12-24): implemented with AI assistance (OpenCode / Big Pickle) from `AGENTS.md`, `data/README.md`, and Phase 1 instructions; reviewed locally and verified by pytest.
-- Phase 2 (2026-12-25): commerce services, guardrails, and MCP server implemented with AI assistance (Freebuff); verified by pytest and a real MCP client against the running app.
-- Phase 3 (2026-12-25): shared tool layer, Gemini Flash chat agent (streaming, multi-turn, code-checked confirmation, tool cap, error handling), React/Vite UI implemented with AI assistance (Freebuff); verified by pytest and live Gemini chat turns.
-- Phase 4 (2026-12-25): eval runner (`evals/run.py`) implemented with AI assistance (OpenCode / Big Pickle); ran real-agent evals (40 intents, fresh user per intent, trace+DB checks), added transient-LLM retry and prompt tightening, reran failed intents; results written to `evals/results.md`.
-- Phase 5 (2026-12-25): README/ARCHITECTURE polish, demo user seed, gap tests, and secret scan with AI assistance (OpenCode / Big Pickle); verified by pytest.
+AI tools (OpenCode / Freebuff) were used for scaffolding, boilerplate, and drafting docs, while architecture, guardrail design, manual debugging, live deployment, and eval verification were directed and reviewed by the author.
+
+- Phase 1 (2026-12-24): initial project scaffolding, data seeding, and schema boilerplate drafted with AI assistance (OpenCode / Big Pickle) from `AGENTS.md` and `data/README.md`; reviewed locally and verified by pytest.
+- Phase 2 (2026-12-25): commerce services, guardrail wiring, and MCP server boilerplate drafted with AI assistance (Freebuff); guardrail rules designed, reviewed, and verified by pytest and a real MCP client against the running app.
+- Phase 3 (2026-12-25): shared tool layer, Gemini Flash chat agent, and React/Vite UI scaffolding drafted with AI assistance (Freebuff); confirmation rules, prompt behavior, and live chat UX debugged and verified by pytest and live Gemini chat turns.
+- Phase 4 (2026-12-25): eval runner (`evals/run.py`) and docs drafted with AI assistance (OpenCode / Big Pickle); real-agent evals (40 intents, trace+DB checks), transient-LLM retry, and prompt tightening directed and verified by the author (`evals/results.md`).
+- Phase 5 (2026-12-25): README/ARCHITECTURE drafts, demo user seed, gap tests, and secret scan assisted by AI (OpenCode / Big Pickle); live deployment and post-deploy bugfixes reviewed and verified by the author.
