@@ -14,7 +14,7 @@ from sqlalchemy.engine import Connection
 
 from app.config import settings
 from app.db import Base, make_engine
-from app.models import Dish, Restaurant
+from app.models import Dish, Restaurant, User
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 BATCH_SIZE = 500
@@ -32,6 +32,27 @@ def _bulk_upsert(conn: Connection, table: Table, rows: list[dict], key_columns: 
             index_elements=key_columns, set_=updates
         )
         conn.execute(stmt)
+
+
+def _seed_demo_user(conn: Connection) -> None:
+    # Fixed demo login for judges; idempotent. Password is documented in README.
+    from app.security import hash_password
+    from app.services.geo import city_centre
+
+    lat, lng = city_centre("Bengaluru")
+    row = {
+        "id": "demo-user-001",
+        "email": "demo@twiggy.local",
+        "password_hash": hash_password("demo1234"),
+        "address": "12 MG Road, Bengaluru",
+        "city": "Bengaluru",
+        "lat": lat,
+        "lng": lng,
+        "diet": "veg",
+        "allergens": ["peanut"],
+        "default_budget": 500.0,
+    }
+    _bulk_upsert(conn, User.__table__, [row], ["id"])
 
 
 def seed() -> tuple[int, int]:
@@ -52,6 +73,7 @@ def seed() -> tuple[int, int]:
         with engine.begin() as conn:
             _bulk_upsert(conn, Restaurant.__table__, restaurants, ["id"])
             _bulk_upsert(conn, Dish.__table__, dishes, ["id"])
+            _seed_demo_user(conn)
     finally:
         engine.dispose()
     return len(restaurants), len(dishes)

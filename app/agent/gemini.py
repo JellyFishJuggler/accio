@@ -41,6 +41,14 @@ class FunctionCall:
     raw: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass
+class Usage:
+    # Token counts reported by the model API; None when the API does not report them.
+    prompt_tokens: int | None = None
+    response_tokens: int | None = None
+    total_tokens: int | None = None
+
+
 def _error_for_status(status: int, retry_after: str | None = None) -> LLMError:
     if status == 429:
         return LLMError(
@@ -77,7 +85,7 @@ class GeminiClient:
 
     def stream(
         self, *, system_prompt: str, contents: list[dict[str, Any]], tools: list[dict[str, Any]]
-    ) -> Iterator[TextDelta | FunctionCall]:
+    ) -> Iterator[TextDelta | FunctionCall | Usage]:
         if not self.api_key:
             raise LLMError("LLM_NOT_CONFIGURED", "The AI service is not configured. Set GEMINI_API_KEY.")
         url = f"{self.base_url}/models/{self.model}:streamGenerateContent"
@@ -113,6 +121,13 @@ class GeminiClient:
                         if "error" in chunk:
                             status = int(chunk["error"].get("code", 500))
                             raise _error_for_status(status)
+                        usage = chunk.get("usageMetadata") or chunk.get("usage_metadata")
+                        if isinstance(usage, dict):
+                            yield Usage(
+                                prompt_tokens=usage.get("promptTokenCount"),
+                                response_tokens=usage.get("candidatesTokenCount"),
+                                total_tokens=usage.get("totalTokenCount"),
+                            )
                         for candidate in chunk.get("candidates", []) or []:
                             content = candidate.get("content") or {}
                             for part in content.get("parts", []) or []:

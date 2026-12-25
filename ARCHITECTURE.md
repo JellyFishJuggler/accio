@@ -1,38 +1,69 @@
 # Architecture notes
 
-## Phase 1
+## Overview
 
-- Single FastAPI service. `app/services/` holds business logic so REST, MCP, and the agent can call the same functions.
-- `DATABASE_URL` selects SQLite locally or Neon Postgres in deployment. `DATABASE_URL_UNPOOLED` (direct, non-pooler) is used only for local schema creation and bulk seeding against Neon.
-- Tokens are random 32-byte strings; only their SHA-256 hashes are stored in `api_tokens`. Raw tokens are returned once.
-- Passwords use stdlib PBKDF2-HMAC-SHA256 (600,000 iterations, per-user salt).
-- `description` is stored in `restaurants` as inert data and excluded from every response schema and query; dataset descriptions contain prompt injections.
-- Eval tokens always create a fresh user and ignore unknown request fields, so no client can obtain a token for another user.
-- City centre coordinates populate `users.lat`/`lng` for the 6 dataset cities; default address for eval users is their city.
+Single FastAPI service (`app/main.py`) serving REST + MCP + the built web UI.
 
-## Phase 2
+```text
+Browser (React/Vite, web/dist)
+   |  HTTP (JSON) + SSE (/api/agent/chat)
+   v
+FastAPI app.main
+   |-- /api/* REST routers (auth, eval token, restaurants, cart/orders, agent)
+   |-- /mcp   MCP Streamable HTTP (official SDK, mounted ASGI app)
+   |-- /      static web/dist
+   |
+   +--> app/agent/service.py  (Gemini tool loop, confirmation-in-code)
+   +--> app/mcp_server/server.py (8 MCP tools)
+   +--> app/tool_layer.py  (one shared tool dispatcher + schemas)
+            |
+            v
+       app/services/*  (business logic: accounts/catalog/cart/orders)
+            |
+       app/guardrails/checks.py (diet/allergen/confirmation rules)
+            |
+       SQLAlchemy models -> SQLite (local) / Neon Postgres (deploy)
+```
 
-- `app/services/catalog.py`, `cart.py`, `orders.py` hold all commerce logic. REST, MCP, and the future agent call these same functions.
-- `app/guardrails/checks.py` holds diet and allergen rules. `ServiceError(code, message)` is raised by services and returned by MCP tools as `{ok: false, error: {code, message}}` inside the typed result.
-- MCP runs at `/mcp` with the official SDK (v1, pinned `<2`), stateless Streamable HTTP, JSON responses. `app/mcp_server/server.py` mounts the ASGI app after REST routes. A bearer middleware resolves the token to a user and stores only the user id in a context variable; tools open their own DB session.
-- MCP transport keeps DNS rebinding protection on. Allowed `Host` values are localhost and `RENDER_EXTERNAL_HOSTNAME` (set by Render), read when the server starts. `/mcp` is served directly with no trailing-slash redirect.
-- Confirmation ids are rows in `confirmations`: bound to user, cart hash, total, and address, expire after 10 minutes, are single use, and are marked `invalidated` on any cart change or new preview.
-- Order status is computed from `created_at` and `eta_minutes` (placed until 20% of ETA, preparing until 60%, out_for_delivery until ETA, then delivered). Cancel is allowed only while the computed status is placed or preparing. No background worker exists.
-- ETA = max `prep_minutes` of ordered dishes + travel time using haversine distance at 20 km/h, rounded up.
-- Search flags restaurants that contain any dish with a profile allergen; menu flags each dish. Matching dishes in search exclude user allergens and restricted diets; the menu shows all dishes with `orderable` and flags.
-- The address always comes from the user profile; no tool accepts an address.
-- For Neon's pooled connection, psycopg disables prepared statements (`prepare_threshold=None`) to work with PgBouncer transaction pooling.
+## Data model
 
-## Phase 3
+- `users`: id, email(nullable, unique), password_hash, address, city, lat/lng (city centre), diet, allergens(JSON), default_budget.
+- `api_tokens`: token_hash (SHA-256, unique), user_id FK. Raw token returned once.
+- `restaurants`: dataset fields incl. `description` (stored, never exposed by API/tool schemas).
+- `dishes`: dataset fields; FK `restaurant_id -> restaurants.id`; allergens JSON.
+- `carts` / `cart_items`: one active cart per user flow; cart is single-restaurant.
+- `confirmations`: id, user/cart/restaurant, cart_hash, total, address, expires_at, status (`pending`/`used`/`expired`/`invalidated`), `requires_high_value_confirm`. Binds preview to user+cart+total+address.
+- `orders`: placed order snapshot (total/address/eta/status fields); status computed from timestamps.
+- `agent_sessions`: one per user; short JSON text history + pending preview confirmation state.
 
-- `app/tool_layer.py` is the one shared layer for tools. MCP tools in `app/mcp_server/server.py` and the chat agent both call `call_tool(db, user, name, args)`, so input validation, service calls, and error shapes are the same. MCP still exposes exactly the 8 fixed tools. `remove_from_cart` is an internal service/tool used only by the agent and the web cart panel so chat can swap a dish; it is not exposed on MCP.
-- `app/agent/gemini.py` is a small httpx client for `streamGenerateContent?alt=sse` on Gemini Flash. The default model is `gemini-3.5-flash-lite` (override with `GEMINI_MODEL`); `gemini-2.5-flash` returns 404 for new API keys. The key comes from `GEMINI_API_KEY` and travels in the `x-goog-api-key` header so it stays out of request URLs and logs.
-- `app/agent/service.py` runs a bounded tool loop with Gemini: at most 8 tool calls per turn and 6 model rounds. HTTP 429 becomes `RATE_LIMITED`; timeouts, network errors, 5xx, bad keys, and missing keys become clean SSE `error` events. The browser gets SSE events: `text`, `tool_call`, `tool_result`, `preview`, `cart`, `order`, `error`, `done`.
-- `app/models.py` adds `agent_sessions`, one per user, storing a short text transcript and the pending preview. Tables are created at startup with `create_all` so the new table appears on an existing database.
-- Confirmation guardrail is in code, not in the prompt. A clear yes (`app/agent/confirmation.py`) or the Confirm button (`POST /api/agent/confirm`) is required. A clear yes to a pending preview is handled in code before Gemini runs. If the model calls `place_order` itself, the tool layer refuses with `USER_CONFIRMATION_REQUIRED`. A total above 2000 takes two explicit confirmations: the first marks the pending preview as confirmed and asks again; the second places with `confirm_high_value=true`. Cart changes clear the pending preview and invalidate the confirmation row.
-- Allergies said in chat are extracted with plain patterns (`app/agent/allergy.py`) and added with `accounts.add_allergens` before the model runs. Nothing can remove an allergen.
-- The web UI is React/Vite in `web/`, built to `web/dist`, and served by FastAPI at `/` and `/assets`. Chat uses `fetch` streaming to read SSE. The cart panel reads `GET /api/cart` and can remove an item with `DELETE /api/cart/items/{dish_id}`.
+## Key flows / guardrails (in code)
 
-## Trade-off: `open_hours` vs `is_open`
+- **Diet** (`guardrails/checks.py`): `veg` => `veg_type==veg`; `jain` => `jain_friendly && veg`; `eggetarian` => veg or egg; `nonveg` => all. Enforced on add_to_cart/preview/place; search/menu filter/flag.
+- **Allergens**: blocked at `add_to_cart`, `preview_order`, `place_order`; flagged in search/menu. Allergen `egg` also blocks `veg_type==egg`. Allergies mentioned in chat are extracted and added to profile (never removed).
+- **Confirmation**: `preview_order` returns `confirmation_id` (single use, 10 min expiry, bound to user/cart hash/total/address). Cart changes invalidate pending confirmations. Agent cannot place by itself (`place_order` tool call refused in tool layer); only explicit yes / Confirm button confirms. Total > 2000 requires second explicit confirmation (`confirm_high_value=true`).
+- **Address**: comes from `user` profile only; no tool accepts/changes address.
+- **Closed restaurants**: `is_open=false` blocks ordering.
+- **Prompt injection**: restaurant `description` is never selected into response schemas / tool results and never sent to the LLM; tool results treated as data.
 
-`open_hours` can wrap midnight, and the dataset's `is_open` flag is the authoritative availability signal. Guardrails in later phases will block orders on `is_open` only and will not parse `open_hours`, avoiding timezone and midnight-wrap errors at the cost of ignoring intraday opening windows.
+## Components
+
+- `app/services/` (`accounts/catalog/cart/orders/geo`): shared business logic.
+- `app/tool_layer.py`: single dispatcher for the 8 MCP tools + internal `remove_from_cart` (agent/UI only). Pydantic arg validation, consistent `{ok,error,...}` results.
+- `app/mcp_server/server.py`: official MCP Python SDK (v1, `<2`), stateless Streamable HTTP JSON responses at `/mcp`. Bearer middleware resolves token -> user id (context var); tools open their own DB session. DNS rebinding protection on; allowed hosts include localhost and `RENDER_EXTERNAL_HOSTNAME`.
+- `app/agent/`: `gemini.py` (httpx SSE client, key in `x-goog-api-key` header), `service.py` (bounded tool loop, max 8 tool calls / 6 rounds), `allergy.py`, `confirmation.py`, `session.py`.
+- `web/`: React/Vite UI; `fetch` streaming SSE for chat. Served from `web/dist` by FastAPI.
+
+## Trade-offs
+
+- **`open_hours` vs `is_open` (required):** `open_hours` can wrap midnight and the dataset treats `is_open` as the authoritative availability signal. Guardrails block orders on `is_open` only and do not parse `open_hours`, avoiding timezone/midnight-wrap bugs at the cost of ignoring intraday windows.
+- **Order status is computed, not scheduled:** status derives from `created_at` + ETA (no background worker). Simple and stateless; not a real-time kitchen system.
+- **ETA heuristic:** `max(prep_minutes) + haversine_distance/20kmh` (city-centre coords for eval/default users). Good enough for ranking/guardrails, not routing-accurate.
+- **SQLite locally / Neon Postgres in deploy:** same SQLAlchemy models; `DATABASE_URL` switches. For Neon pooled connections psycopg disables prepared statements (`prepare_threshold=None`) for PgBouncer transaction pooling.
+- **MCP stateless HTTP:** simpler deploy (no session affinity); each call is authenticated by bearer token.
+- **Agent safety over autonomy:** confirmation/high-value/guardrails enforced in code; model `place_order` is refused by tool layer.
+- **Token/cost reporting:** eval reports token usage only when Gemini API returns `usageMetadata`; cost not invented.
+
+## Tests / evals
+
+- Pytest covers auth/eval token, seed/idempotency, restaurants (no description leak), commerce guardrails, MCP (real client), and agent flows/confirmations.
+- `evals/run.py` runs 40 intents through the real agent with a fresh user per intent; checks are based on tool trace + DB state (not reply text, except clarifying-question `?` signal). Results in `evals/results.md`.

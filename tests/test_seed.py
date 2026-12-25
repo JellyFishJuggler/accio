@@ -1,6 +1,7 @@
 from sqlalchemy import func, select
 
-from app.models import Dish, Restaurant
+from app.models import Dish, Restaurant, User
+from app.security import verify_password
 from app.seed import seed
 
 
@@ -39,3 +40,15 @@ def test_seed_is_idempotent(db):
         db.scalar(select(func.count()).select_from(Dish)),
     )
     assert after == before == (120, 3000)
+
+
+def test_seed_creates_demo_user_for_judges(db):
+    # Demo user is created by seed so judges can log in without signup.
+    demo = db.query(User).filter(User.email == "demo@twiggy.local").one()
+    assert demo.id == "demo-user-001"
+    assert demo.city == "Bengaluru"
+    assert demo.diet == "veg"
+    assert demo.allergens == ["peanut"]
+    assert demo.default_budget == 500.0
+    assert demo.address == "12 MG Road, Bengaluru"
+    assert verify_password("demo1234", demo.password_hash)
