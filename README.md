@@ -30,7 +30,7 @@ See `.env.example`. Key values:
 
 `python -m app.seed` creates/updates a demo user so judges can log in without signing up:
 
-- Email: `demo@twiggy.local`
+- Email: `demo@twiggy.app`
 - Password: `demo1234`
 - Profile: Bengaluru, veg, allergens `[peanut]`, budget Rs 500, address `12 MG Road, Bengaluru`
 
@@ -92,7 +92,7 @@ async with streamable_http_client("http://127.0.0.1:8000/mcp", headers=headers) 
 | Address safety | working | delivery address comes from profile; no tool changes it |
 | `is_open=false` blocks orders | working | enforced in code |
 | Gemini chat agent (SSE, multi-turn, tool calls visible) | working when `GEMINI_API_KEY` is set | clean error event when key missing / LLM unavailable / rate-limited |
-| React web UI (auth, profile, chat, cart, confirm) | working | built UI served by FastAPI |
+| React web UI (auth, profile, chat, cart, confirm, Recent orders) | working | built UI served by FastAPI; `GET /api/orders` and `POST /api/orders/{id}/cancel` |
 | Evals (40 intents, real agent, trace/DB graded) | working script / 2 known failing intents | see eval summary below |
 
 Known gaps / honest notes:

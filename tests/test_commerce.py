@@ -321,3 +321,22 @@ def test_order_lifecycle_and_cancellation_window(db):
         assert tracked.status == expected
         expect_error("ORDER_NOT_CANCELLABLE", orders.cancel_order, db, user, row.id)
         assert orders.track_order(db, user, row.id).status == expected
+
+
+def test_list_orders_returns_only_current_users_orders(db):
+    user = make_user(db, diet="veg", city="Bengaluru")
+    other = make_user(db, diet="veg", city="Bengaluru")
+    cheap_dish, restaurant = next((d, r) for d, r in city_dishes(db, "Bengaluru") if d.veg_type == "veg")
+
+    placed = place_simple_order(db, user, cheap_dish.id)
+    place_simple_order(db, other, cheap_dish.id)
+
+    result = orders.list_orders(db, user)
+    assert result.ok is True
+    assert [o.order_id for o in result.orders] == [placed.order_id]
+    row = result.orders[0]
+    assert row.restaurant_name == restaurant.name
+    assert row.total == float(cheap_dish.price)
+    assert row.status in ("placed", "preparing", "out_for_delivery", "delivered")
+    # no description field exposed by model
+    assert "description" not in row.model_dump()

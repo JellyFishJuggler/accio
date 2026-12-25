@@ -109,3 +109,20 @@ class OrderResult(BaseModel):
     remaining_minutes: int | None = None
     address: str | None = None
     created_at: datetime | None = None
+
+
+class OrderSummary(BaseModel):
+    order_id: str
+    status: OrderStatus
+    restaurant_id: str | None = None
+    restaurant_name: str | None = None
+    total: float
+    eta_minutes: int | None = None
+    remaining_minutes: int | None = None
+    created_at: datetime | None = None
+
+
+class OrdersResult(BaseModel):
+    ok: bool = True
+    error: ErrorInfo | None = None
+    orders: list[OrderSummary] = Field(default_factory=list)

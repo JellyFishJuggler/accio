@@ -16,7 +16,7 @@ from app.db import Base, engine, get_db
 from app.errors import ServiceError
 from app.mcp_server.server import mcp, mcp_asgi
 from app.models import Restaurant, User
-from app.services import accounts, cart
+from app.services import accounts, cart, orders
 from app.tool_layer import call_tool
 
 WEB_DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
@@ -93,6 +93,22 @@ def list_restaurants(db: Session = Depends(get_db)):
 @app.get("/api/cart", response_model=CartResult)
 def get_cart(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> CartResult:
     return cart.view_cart(db, user)
+
+@app.get("/api/orders")
+def get_orders(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return orders.list_orders(db, user)
+
+
+@app.post("/api/orders/{order_id}/cancel")
+def cancel_order_endpoint(order_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    try:
+        return orders.cancel_order(db, user, order_id)
+    except ServiceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": exc.code, "message": exc.message},
+        ) from exc
+
 
 
 @app.delete("/api/cart/items/{dish_id}", response_model=CartResult)

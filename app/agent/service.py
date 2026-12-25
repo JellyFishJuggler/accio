@@ -323,7 +323,10 @@ def stream_chat(user_id: str, text: str, llm: GeminiClient | None = None) -> Ite
             return
 
         if not assistant_text.strip():
-            assistant_text = "Done."
+            if session.pending_confirmation_id:
+                assistant_text = "Preview ready. Check the details below, then confirm when you’re ready."
+            else:
+                assistant_text = "All set. Anything else you’d like to order?"
             yield ("text", {"delta": assistant_text})
 
         save_history(db, session, text, assistant_text)

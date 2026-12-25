@@ -42,7 +42,7 @@ def _seed_demo_user(conn: Connection) -> None:
     lat, lng = city_centre("Bengaluru")
     row = {
         "id": "demo-user-001",
-        "email": "demo@twiggy.local",
+        "email": "demo@twiggy.app",
         "password_hash": hash_password("demo1234"),
         "address": "12 MG Road, Bengaluru",
         "city": "Bengaluru",

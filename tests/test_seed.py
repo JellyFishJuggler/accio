@@ -44,7 +44,7 @@ def test_seed_is_idempotent(db):
 
 def test_seed_creates_demo_user_for_judges(db):
     # Demo user is created by seed so judges can log in without signup.
-    demo = db.query(User).filter(User.email == "demo@twiggy.local").one()
+    demo = db.query(User).filter(User.email == "demo@twiggy.app").one()
     assert demo.id == "demo-user-001"
     assert demo.city == "Bengaluru"
     assert demo.diet == "veg"

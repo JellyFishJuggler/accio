@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.commerce_models import OrderResult, PreviewResult
+from app.commerce_models import OrderResult, OrderSummary, OrdersResult, PreviewResult
 from app.errors import ServiceError
 from app.guardrails.checks import check_dish_allowed
 from app.models import Cart, Confirmation, Order, utcnow
@@ -226,3 +226,26 @@ def cancel_order(db: Session, user, order_id: str) -> OrderResult:
     order.status = "cancelled"
     db.commit()
     return _order_result(db, order, user, "cancelled", remaining=0)
+
+
+def list_orders(db: Session, user) -> OrdersResult:
+    orders = db.scalars(select(Order).where(Order.user_id == user.id).order_by(Order.created_at.desc())).all()
+    now = utcnow()
+    summaries: list[OrderSummary] = []
+    for order in orders:
+        status = simulated_status(order, now)
+        cart = db.get(Cart, order.cart_id)
+        row = restaurant_row(db, cart.restaurant_id) if cart is not None else None
+        summaries.append(
+            OrderSummary(
+                order_id=order.id,
+                status=status,
+                restaurant_id=row.id if row is not None else None,
+                restaurant_name=row.name if row is not None else None,
+                total=float(order.total),
+                eta_minutes=order.eta_minutes,
+                remaining_minutes=0 if status in ("delivered", "cancelled") else _remaining_minutes(order, now),
+                created_at=order.created_at,
+            )
+        )
+    return OrdersResult(ok=True, orders=summaries)

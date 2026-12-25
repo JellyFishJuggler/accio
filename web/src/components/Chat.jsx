@@ -21,6 +21,77 @@ function pretty(value) {
   }
 }
 
+function renderInline(text) {
+  // Minimal safe inline formatting: **bold** and `code`.
+  const parts = [];
+  const re = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+  let last = 0;
+  let match;
+  let key = 0;
+  while ((match = re.exec(text)) !== null) {
+    if (match.index > last) parts.push(text.slice(last, match.index));
+    const token = match[0];
+    if (token.startsWith("**")) {
+      parts.push(<strong key={key++}>{token.slice(2, -2)}</strong>);
+    } else {
+      parts.push(<code key={key++}>{token.slice(1, -1)}</code>);
+    }
+    last = match.index + token.length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts.length ? parts : text;
+}
+
+function MessageText({ text }) {
+  const raw = typeof text === "string" ? text.replace(/\r\n/g, "\n").trim() : "";
+  if (!raw) return null;
+  const blocks = raw.split(/\n{2,}/);
+  return (
+    <div className="text">
+      {blocks.map((block, bi) => {
+        const lines = block.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim() !== "");
+        if (lines.length === 0) return null;
+        const heading = lines[0].match(/^(#{1,3})\s+(.*)$/);
+        if (heading) {
+          return (
+            <div key={bi} className="md-block">
+              <div className="md-heading">{renderInline(heading[2])}</div>
+              {lines.slice(1).length > 0 && <MessageTextLines lines={lines.slice(1)} />}
+            </div>
+          );
+        }
+        return <MessageTextLines key={bi} lines={lines} />;
+      })}
+    </div>
+  );
+}
+
+function MessageTextLines({ lines }) {
+  const items = [];
+  let list = [];
+  const flushList = () => {
+    if (list.length) {
+      items.push(
+        <ul key={`ul-${items.length}`} className="md-list">
+          {list.map((it, i) => <li key={i}>{renderInline(it)}</li>)}
+        </ul>
+      );
+      list = [];
+    }
+  };
+  for (const line of lines) {
+    const m = line.match(/^[-*]\s+(.*)$/);
+    if (m) {
+      list.push(m[1]);
+    } else {
+      flushList();
+      items.push(<p key={`p-${items.length}`} className="md-p">{renderInline(line)}</p>);
+    }
+  }
+  flushList();
+  return <div className="md-block">{items}</div>;
+}
+
 function toolLabel(tool) {
   if (tool?.state === "running") return "...";
   return tool?.ok ? "ok" : "blocked";
@@ -116,7 +187,7 @@ function ToolCard({ tool, index }) {
   );
 }
 
-export default function Chat({ token, onCartUpdate, onRefreshProfile }) {
+export default function Chat({ token, onCartUpdate, onRefreshProfile, onRefreshOrders }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
@@ -224,6 +295,7 @@ export default function Chat({ token, onCartUpdate, onRefreshProfile }) {
           if (data.order && typeof data.order === "object") {
             setOrder(data.order);
             setPreview(null);
+            if (typeof onRefreshOrders === "function") onRefreshOrders();
           }
         } else if (event === "error") {
           const messageText =
@@ -294,6 +366,7 @@ export default function Chat({ token, onCartUpdate, onRefreshProfile }) {
         ]);
         const cart = await apiRequest("/api/cart", { token });
         updateCart(cart);
+        if (typeof onRefreshOrders === "function") onRefreshOrders();
       }
     } catch (exc) {
       setConfirmError(asText(exc?.message, "Could not confirm the order."));
@@ -336,7 +409,7 @@ export default function Chat({ token, onCartUpdate, onRefreshProfile }) {
                   ))}
                 </div>
               )}
-              {text && <div className="text">{text}</div>}
+              {text && <MessageText text={text} />}
               {message?.pending && !text && <div className="muted small">Thinking...</div>}
               {message?.error && <div className="error small">{String(message.error)}</div>}
             </div>
